@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Go ${{ matrix.go-version }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        go-version: ["1.22", "1.23", "1.24"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go-version }}
+      - name: Verify zero external dependencies in go.mod
+        run: |
+          ! grep -E '^[[:space:]]*require' go.mod
+      - name: Run go vet and race test suite
+        run: |
+          go vet ./...
+          go test -race -v ./...
+      - name: Cross-compile release targets and smoke test CLI
+        if: matrix.go-version == '1.24'
+        run: |
+          mkdir -p dist
+          GOOS=linux   GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o dist/cronshift-diff-linux-amd64 .
+          GOOS=linux   GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o dist/cronshift-diff-linux-arm64 .
+          GOOS=darwin  GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o dist/cronshift-diff-darwin-amd64 .
+          GOOS=darwin  GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o dist/cronshift-diff-darwin-arm64 .
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o dist/cronshift-diff-windows-amd64.exe .
+          set +e
+          ./dist/cronshift-diff-linux-amd64 --demo --json > /tmp/demo.json
+          RC=$?
+          set -e
+          test "$RC" -eq 2
+          python3 -c 'import json; d=json.load(open("/tmp/demo.json")); assert d["summary"]["dst_hazards"] == 2 and d["summary"]["collision_groups"] == 1'

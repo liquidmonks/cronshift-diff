@@ -1,0 +1,80 @@
+name: "cronshift-diff — Cron & DST Schedule Diff"
+description: "Diff GitHub Actions, Kubernetes CronJob, and crontab schedules across 400 days to catch DST skips, repeats, and minute collisions."
+author: "Liquid Monks"
+branding:
+  icon: "clock"
+  color: "blue"
+
+inputs:
+  path:
+    description: "File or directory of schedule manifests to compare (used with base-ref)"
+    required: false
+    default: ".github/workflows"
+  base-ref:
+    description: "Git revision to compare against (e.g. origin/main). Leave empty when passing old-path and new-path."
+    required: false
+    default: ""
+  old-path:
+    description: "Explicit baseline file or directory (used when base-ref is empty)"
+    required: false
+    default: ""
+  new-path:
+    description: "Explicit updated file or directory (used when base-ref is empty)"
+    required: false
+    default: ""
+  days:
+    description: "Simulation horizon in days"
+    required: false
+    default: "400"
+  timezone:
+    description: "Observer IANA timezone for UTC-to-local wall-clock drift (e.g. America/Chicago)"
+    required: false
+    default: "UTC"
+  format:
+    description: "Manifest format: auto, github, k8s, or crontab"
+    required: false
+    default: "auto"
+  collision-window:
+    description: "Cross-job overlap window (e.g. 0m, 5m)"
+    required: false
+    default: "0m"
+  fail-on:
+    description: "Comma-separated exit-2 tripwires: dst-hazard,new-dst-hazard,collision,new-collision,shift,removed"
+    required: false
+    default: "new-dst-hazard,new-collision"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version: "1.24"
+    - name: Run cronshift-diff
+      shell: bash
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_BASE_REF: ${{ inputs.base-ref }}
+        INPUT_OLD_PATH: ${{ inputs.old-path }}
+        INPUT_NEW_PATH: ${{ inputs.new-path }}
+        INPUT_DAYS: ${{ inputs.days }}
+        INPUT_TZ: ${{ inputs.timezone }}
+        INPUT_FORMAT: ${{ inputs.format }}
+        INPUT_COLLISION_WINDOW: ${{ inputs.collision-window }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        ACTION_DIR: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        BIN_PATH="$(mktemp -d)/cronshift-diff"
+        (cd "$ACTION_DIR" && go build -trimpath -o "$BIN_PATH" .)
+        ARGS=(--days "$INPUT_DAYS" --tz "$INPUT_TZ" --format "$INPUT_FORMAT" --collision-window "$INPUT_COLLISION_WINDOW")
+        if [ -n "$INPUT_FAIL_ON" ]; then
+          ARGS+=(--fail-on "$INPUT_FAIL_ON")
+        fi
+        if [ -n "$INPUT_BASE_REF" ]; then
+          "$BIN_PATH" --git-ref "$INPUT_BASE_REF" "$INPUT_PATH" "${ARGS[@]}"
+        elif [ -n "$INPUT_OLD_PATH" ] && [ -n "$INPUT_NEW_PATH" ]; then
+          "$BIN_PATH" "$INPUT_OLD_PATH" "$INPUT_NEW_PATH" "${ARGS[@]}"
+        else
+          "$BIN_PATH" --git-ref "HEAD~1" "$INPUT_PATH" "${ARGS[@]}"
+        fi
