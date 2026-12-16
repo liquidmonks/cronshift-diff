@@ -1,0 +1,30 @@
+# === Cloud & Mac Secret Protection Block (keep .env*.example trackable) ===
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!.env*.example
+!**/.env.example
+!**/.env*.example
+
+# Private keys, certificates & signing files
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+*.keystore
+*.jks
+*.mobileprovision
+id_rsa*
+id_ed25519*
+id_ecdsa*
+
+# Build artifacts & OS temp files
+/cronshift-diff
+/cronshift-diff.exe
+/dist/
+coverage.out
+.DS_Store
+tmp/
